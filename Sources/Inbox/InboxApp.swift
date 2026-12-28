@@ -1,7 +1,14 @@
+import PeopleBridges
 import SwiftUI
 
 @main enum Entry {
   @MainActor static func main() async throws {
+    #if DEBUG
+      if CommandLine.arguments.contains("--check-live") {
+        try await LiveChecks.run()
+        return
+      }
+    #endif
     if CommandLine.arguments.contains("--check") {
       try await InboxModel.check()
       return
@@ -13,16 +20,75 @@ import SwiftUI
 
 struct InboxApp: App {
   @State private var model = InboxModel()
+  @State private var accounts = BridgeProvider.allCases.map {
+    LiveAccount(
+      $0,
+      root: Bundle.main.bundleURL.pathExtension == "app"
+        ? Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
+        : URL(fileURLWithPath: FileManager.default.currentDirectoryPath))
+  }
+  @State private var selection: String? = "Local demo"
   var body: some Scene {
-    Window("People · Local demo", id: "demo") {
-      InboxView(model: model)
-        .onDisappear {
-          Task {
-            await model.close()
-            NSApplication.shared.terminate(nil)
+    Window("People Inbox", id: "inbox") {
+      NavigationSplitView {
+        List(selection: $selection) {
+          Label("Local demo", systemImage: "bubble.left.and.bubble.right").tag("Local demo")
+          Section("Accounts") {
+            ForEach(accounts) { account in
+              HStack {
+                Image(
+                  systemName: account.connected
+                    ? "checkmark.circle.fill" : account.joining ? "clock" : "circle"
+                )
+                .foregroundStyle(account.connected ? Color.green : Color.secondary)
+                Text(account.id)
+                Spacer()
+                if account.connected {
+                  Text(String(account.rooms.count)).foregroundStyle(.secondary).monospacedDigit()
+                }
+              }.tag(account.id)
+            }
           }
+        }.navigationSplitViewColumnWidth(min: 180, ideal: 204, max: 260)
+      } detail: {
+        if let account = accounts.first(where: { $0.id == selection }) {
+          ServicePane(account: account).id(account.id)
+        } else {
+          InboxView(model: model)
         }
-    }.defaultSize(width: 600, height: 560)
+      }
+      .frame(minWidth: 950, minHeight: 590)
+      .onAppear { NSApplication.shared.activate() }
+      #if DEBUG
+        .task {
+          guard CommandLine.arguments.contains("--check-ui") else { return }
+          for _ in 0..<60 {
+            if model.rooms.count == 2 { break }
+            try? await Task.sleep(for: .milliseconds(100))
+          }
+          guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }),
+            window.frame.width >= 900
+          else { exit(2) }
+          for item in accounts {
+            selection = item.id
+            try? await Task.sleep(for: .milliseconds(120))
+            guard selection == item.id, !item.connected, !item.joining else { exit(3) }
+          }
+          guard model.rooms.count == 2, accounts.count == 15 else { exit(4) }
+          await model.close()
+          print("SwiftUI window: local demo and 15 service panes, no automatic sign-in OK")
+          NSApplication.shared.terminate(nil)
+        }
+      #endif
+      .onDisappear {
+        let shutdown = accounts.map { $0.stop() }
+        Task {
+          for job in shutdown { await job.value }
+          await model.close()
+          NSApplication.shared.terminate(nil)
+        }
+      }
+    }.defaultSize(width: 1080, height: 720)
   }
 }
 

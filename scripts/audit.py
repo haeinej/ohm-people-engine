@@ -11,7 +11,7 @@ ALLOWED = re.compile(
     r"(?:Sources|Tests)/[A-Za-z0-9_]+/[A-Za-z0-9_]+\.swift|"
     r"Bridges/(?:README\.md|KakaoTalk/LICENSE\.mooo|Telegram/(?:requirements\.txt|[a-z_]+\.py)|"
     r"(?:KakaoTalk|Instagram|LinkedIn|Embedded|WhatsApp)/(?:go\.mod|go\.sum|[a-z_]+\.go))|"
-    r"scripts/(?:prepare-worker\.py|probe-workers\.py|build-workers\.sh|check\.sh|demo\.sh|inbox\.sh|audit\.py|restart_test\.py))"
+    r"scripts/(?:start\.sh|worker_fixture\.py|prepare-worker\.py|probe-workers\.py|build-workers\.sh|check\.sh|demo\.sh|inbox\.sh|audit\.py|restart_test\.py))"
 )
 PATTERNS = {
     "local path": r"/(?:Users|home|private/var/folders)/[^/\s]+/|[A-Z]:\\Users\\",
@@ -53,10 +53,13 @@ def main():
             issues.add(f"{name}: binary or oversized")
         for label, pattern in PATTERNS.items():
             for match in re.finditer(pattern, content, re.I):
-                if name == "scripts/build-workers.sh" and label == "opaque value":
-                    # Pinned digest of the external arm64 Signal archive.
-                    if match.group() == ("081247f6b2d49a08a104e51a0db85fbb"
-                                         "068d1aa108159ea5fb31b91e7fb3b6db"):
+                if name in ("scripts/build-workers.sh", "scripts/start.sh") and label == "opaque value":
+                    # Exact release checksums of Signal and the two macOS Go toolchains.
+                    if match.group().removeprefix("pin=") in {
+                        "081247f6b2d49a08a104e51a0db85fbb" "068d1aa108159ea5fb31b91e7fb3b6db",
+                        "fc3e42ad253316ca380b8c79650e5949" "a2070035240bcba14020400eef19d2b0",
+                        "830cfc7aa9cac957f03908131bee2a0e" "0e5d5b22f1596e2b5dcdd8740e1ee597",
+                    }:
                         continue
                 line = content.count("\n", 0, match.start()) + 1
                 issues.add(f"{name}:{line}: possible {label}")

@@ -2,49 +2,45 @@
 
 [English](README.md) · 개발자 프리뷰 · macOS 15 이상 · Swift 6
 
-여러 메신저의 대화를 한 화면에서 읽는 macOS 앱을 만들기 위한 엔진과 Swift SDK입니다. 예제에서는 Team과 Chat에 각각 Sam이라는 사람이 있습니다. 두 대화를 한 타임라인에 모아도 사람과 메시지 출처는 따로 유지됩니다.
+하나의 macOS 앱에서 여러 메신저에 연결하고 대화를 선택해 텍스트를 주고받는 Swift 예제입니다. 개발자 프리뷰이며 실계정별 로그인 성공이나 메시지 전달은 검증하지 않았습니다.
 
 ## 1. 앱 실행하기
 
-Xcode 16 이상 또는 호환되는 명령줄 도구가 필요합니다. 메신저 계정, API 키, 개발자 서명 인증서 없이 실행할 수 있습니다.
+Apple Silicon Mac, macOS 15 이상, Git, Xcode 16 이상 또는 호환되는 명령줄 도구와 Python 3.13을 권장합니다.
 
 ```sh
 git clone https://github.com/haeinej/ohm-people-engine.git
 cd ohm-people-engine
-./scripts/inbox.sh
+./scripts/start.sh
 ```
 
-**Team**과 **Chat**을 번갈아 선택한 다음 **Link chats**를 누르세요. 두 채널의 기록이 한 화면에 나타납니다. 채널을 선택하고 메시지를 추가한 뒤 **Split chats**를 누르면 각 메시지가 어느 대화에 남는지 확인할 수 있습니다. 메시지는 외부로 전송되지 않습니다. 실행할 때마다 새 임시 저장소를 사용하므로 테스트용 문구만 입력하세요.
+처음 실행하면 이 폴더 안에 Python 가상환경, Go 도구, 워커와 로컬 서명된 앱을 준비합니다. 인터넷 연결과 수 GB의 임시 공간이 필요할 수 있습니다. Signal은 Apple Silicon용 외부 라이브러리의 체크섬이 맞을 때만 켜집니다. 설치에 실패한 서비스가 있으면 터미널 출력을 확인하고 같은 명령으로 다시 시도하세요. 다음 실행은 `./scripts/inbox.sh`로 할 수 있습니다.
 
-- `./scripts/demo.sh`로 터미널에서 두 소스의 기록을 합치고 중복 이벤트를 확인합니다.
-- `./scripts/check.sh`로 Swift 테스트, 예제 앱의 데이터 모델, SDK 연동, 강제 종료 후 재시작, 일부 기록 손상 시 동작을 검사합니다. Python 3.9 이상과 Git이 필요합니다.
+1. **Local demo**에서 Team과 Chat을 합쳤다가 분리해 보세요. 여기서 추가한 메시지는 외부로 전송되지 않습니다.
+2. 왼쪽에서 서비스를 선택하고, 계정 읽기에 동의한 뒤 **Continue**를 누르세요. 로그인은 서비스에 따라 QR, 입력 폼, 전용 웹 창을 사용합니다. 웹 로그인은 공식 사이트에서 완료한 다음 **Connect**를 누릅니다.
+3. 대화 목록에서 상대를 선택해 메시지를 입력합니다. **Review send**에서 보낼 계정, 대화 ID와 본문을 확인한 뒤 **Send**를 누르면 실제 외부 전송을 요청합니다. 응답이 불명확하면 원본 앱에서 확인하세요. 자동 재전송은 없습니다.
+4. **Disconnect**로 로컬 연결을 종료합니다. 로그인 정보와 기록은 다음 실행에 복원되지 않습니다. 원본 메신저에 남은 기기 연결은 해당 서비스에서 해제하세요.
+
+**별도 테스트 계정으로 시작하세요.** 카카오톡·LINE 등에서 새 기기를 연결하면 기존 PC 세션이 종료될 수 있습니다. 공식 앱의 모든 인증 방식이나 기능을 지원하지 않습니다.
+
+| 서비스 | 연결에 필요한 것 |
+|---|---|
+| Telegram | 본인 API ID와 hash, QR 인증 및 필요한 경우 2단계 인증 |
+| Instagram, LinkedIn, X | 앱 전용 비공개 로그인 창에서 서비스 인증 |
+| WhatsApp, KakaoTalk, Signal, LINE, Google Messages | 공식 앱의 기기 연결 절차 |
+| Messenger, Slack, Bluesky, Reddit | 서비스가 요청하는 입력이나 웹 인증. 추가 SSO나 보안 확인이 필요하면 중단될 수 있습니다 |
+| Matrix | HTTPS 홈서버, 사용자 ID, 전용 토큰. 참여 중인 비암호화 방만 지원 |
+| iMessage | 이 Mac의 메시지 앱에 미리 로그인하고 본인이 직접 `~/Library/Messages/chat.db`를 선택해야 합니다. 계정 로그인 값, 전체 디스크 접근 및 자동화 권한이 필요할 수 있습니다. SMS 제외 |
+
+이 예제는 최근 대화의 일반 텍스트를 다룹니다. 서비스에 따라 주기적으로 새로고침하며, 편집·삭제 또는 전체 기록이 동기화되지 않을 수 있습니다. 긴 메시지나 일부 첨부는 원본 앱에서 확인하세요.
 
 ## 메신저 브릿지
 
-[설치와 연결 예제](Bridges/README.md) · [Swift 브릿지 SDK](Sources/PeopleBridges) · [통합 테스트 코드](Sources/Smoke/BridgeSmoke.swift)
+[워커별 설치와 SDK 예제](Bridges/README.md) · [앱 로그인 처리](Sources/Inbox/Connections.swift) · [전송 확인](Sources/Inbox/Delivery.swift)
 
-| 연결 방식 | 서비스 |
-|---|---|
-| 전용 워커 | Telegram, Instagram, LinkedIn, WhatsApp, KakaoTalk |
-| 공용 워커 | LINE, Google Messages, Messenger, Slack, Reddit, Bluesky, X, Signal |
-| Swift 읽기 전용 | Matrix 참여 중인 비암호화 방, iMessage 사용자가 지정한 DB 복사본 |
-
-기본 예제에는 외부 의존성이 없습니다. 실제 연결 코드를 빌드하려면 필요한 워커만 선택하세요. 앱 타깃에 `.product(name: "PeopleBridges", package: "ohm-people-engine")`을 추가하면 수신 데이터를 기존 SDK로 가져올 수 있습니다.
-
-```sh
-# Telegram은 Python 3.13 환경에서 설치합니다.
-python3.13 -m venv .venv
-. .venv/bin/activate
-python3 -m pip install -r Bridges/Telegram/requirements.txt
-./scripts/build-workers.sh Telegram
-
-# Go 1.27.5 환경에서 필요한 이름만 선택합니다.
-./scripts/build-workers.sh Instagram LinkedIn WhatsApp KakaoTalk Embedded
-```
-
-Signal은 별도 네이티브 라이브러리가 필요합니다. [설치 안내](Bridges/README.md#install-only-the-workers-you-use)를 참고하세요. 로그인 화면, 세션 보관, 재연결은 호스트 앱에서 구현합니다. KakaoTalk 등에서 새 기기를 연결하면 다른 기기의 로그인에 영향을 줄 수 있습니다.
-
-실계정 로그인을 검증하지 않은 개발자 프리뷰입니다. Swift 워커 인터페이스는 인증과 읽기만 제공합니다. 일부 워커 원본에는 외부 전송 기능도 있으니 테스트 계정으로만 평가하세요. 편집·삭제가 기존 복사본에 자동 반영되지 않으며, 기록 재구성이 필요하다는 오류가 발생하면 동기화를 중단하세요.
+- `./scripts/check.sh`는 실제 로그인 없이 합성 데이터로 15개 서비스의 앱 동작과 엔진 재시작을 검사합니다.
+- `./scripts/inbox.sh --check-ui`는 SwiftUI 창에서 15개 서비스 화면을 차례로 연 다음 종료합니다.
+- `./scripts/demo.sh`는 터미널에서 로컬 대화 병합과 이벤트 중복 처리를 보여줍니다.
 
 ## 2. 새 메신저 연결하기
 
@@ -81,7 +77,7 @@ func load(_ inbox: PeopleClient) async throws -> [PeopleAPI.Message] {
 1. `swift build -c release --product people-engine`으로 엔진을 빌드합니다. `swift build -c release --show-bin-path`로 출력 폴더를 확인하세요. SDK와 같은 커밋에서 빌드한 신뢰할 수 있는 실행 파일을 준비합니다.
 2. 이 저장소와 나란히 있는 Swift 패키지의 의존성에 `.package(path: "../ohm-people-engine")`을, 앱 타깃의 의존성에 `.product(name: "PeopleSDK", package: "ohm-people-engine")`을 추가합니다. 엔진 실행 파일은 별도로 배치합니다.
 3. [Demo.main](Sources/Demo/Demo.swift)처럼 본인 소유의 빈 폴더(권한 0700, 심볼릭 링크를 해소한 경로)와 임의의 32바이트 키를 준비합니다. `try PeopleClient(executable: executable, source: .workspace(directory: directory, key: key))`로 열고 종료 시 `await inbox.close()`를 호출합니다. 기록을 유지하려면 앱이 키를 안전하게 보관하고 매번 같은 키로 열어야 합니다.
-4. 엔진은 앱이 시작하는 별도 프로세스입니다. 표준 입출력 파이프로 통신하며 입력이 닫히면 종료됩니다. 기본 예제는 실제 계정에 접속하지 않고 상시 백그라운드 서비스도 설치하지 않습니다. 실제 인증 정보는 직접 구현하는 커넥터 안에서 관리하세요.
+4. 엔진은 앱이 시작하는 별도 프로세스입니다. 표준 입출력 파이프로 통신하며 입력이 닫히면 종료됩니다. 앱을 열기만 해서는 실제 계정에 접속하지 않습니다. 새 커넥터에서도 인증 정보가 엔진 이벤트에 들어가지 않게 하세요.
 
 [보안 및 개인정보 안내](SECURITY.md)를 확인하세요. 기존 앱의 데이터 폴더나 실제 로그인 세션을 예제에 연결하지 마세요.
 

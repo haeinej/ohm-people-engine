@@ -7,6 +7,7 @@ public struct MessagesSnapshot: PeopleConnector {
   public let network = BridgeProvider.iMessage.rawValue
   public let ownerID: String
   private let file: URL
+  private let live: Bool
   private let before: Int64
   private let limit: Int32
 
@@ -17,10 +18,26 @@ public struct MessagesSnapshot: PeopleConnector {
       !file.path.contains("/Library/Messages/"),
       try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
     else { throw BridgeError.invalidProfile }
+    self.live = false
     self.file = file
     ownerID = account
     before = beforeRowID
     self.limit = Int32(limit)
+  }
+
+  /// Never called by the demo or test mode. Only accept an explicit user selection.
+  public init(selectedMessagesDatabase file: URL, account: String) throws {
+    guard file.isFileURL, !account.isEmpty, !account.utf8.contains(0),
+      file.standardizedFileURL.path == file.resolvingSymlinksInPath().path,
+      file.path
+        == FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Messages/chat.db").resolvingSymlinksInPath().path
+    else { throw BridgeError.invalidProfile }
+    self.file = file
+    live = true
+    ownerID = account
+    before = .max
+    limit = 200
   }
 
   public func receive() async throws -> [InboxEvent] { try page().events }
@@ -31,7 +48,7 @@ public struct MessagesSnapshot: PeopleConnector {
     defer { sqlite3_close(db) }
     guard
       sqlite3_open_v2(
-        file.absoluteString + "?immutable=1", &db,
+        live ? file.absoluteString + "?mode=ro" : file.absoluteString + "?immutable=1", &db,
         SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, nil) == SQLITE_OK
     else { throw BridgeError.invalidProfile }
     let sql = """

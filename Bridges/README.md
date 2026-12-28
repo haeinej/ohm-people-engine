@@ -2,7 +2,7 @@
 
 [한국어 시작 가이드](../README.ko.md#메신저-브릿지) · [Swift adapter source](../Sources/PeopleBridges) · [Offline integration example](../Sources/Smoke/BridgeSmoke.swift)
 
-The optional `PeopleBridges` Swift library connects the inbox to 15 provider formats. Thirteen use isolated worker programs. Two are Swift readers. The default demo stays offline. The host app owns login UI, user consent, account selection, key storage and reconnects. There is no preconfigured account.
+The optional `PeopleBridges` Swift library connects the inbox to 15 provider formats. Thirteen use isolated worker programs. Two are Swift adapters. Run `./scripts/start.sh` at the checkout root to prepare the workers and launch the [example app](../Sources/Inbox). The default demo stays offline. The host app owns login UI, user consent, account selection, key storage and reconnects. There is no preconfigured account.
 
 | Service | Adapter and source | Host responsibility |
 |---|---|---|
@@ -20,11 +20,11 @@ The optional `PeopleBridges` Swift library connects the inbox to 15 provider for
 | Bluesky | [Embedded](Embedded/providers.go) · device | Account and app password |
 | X | [Embedded](Embedded/providers.go) · device | Isolated web sign-in. Additional verification can be unsupported |
 | Matrix | [MatrixInbox](../Sources/PeopleBridges/Matrix.swift) | Dedicated HTTPS homeserver account, plaintext rooms only |
-| iMessage | [MessagesSnapshot](../Sources/PeopleBridges/Messages.swift) | A consistent SQLite snapshot selected by its owner, text only |
+| iMessage | [MessagesSnapshot](../Sources/PeopleBridges/Messages.swift) | The Mac Messages login, account login value and user-selected chat.db. Reading may require Full Disk Access. Sending needs Automation permission. Standalone snapshots remain read-only |
 
 ## Start offline
 
-Run `./scripts/check.sh` at the repository root. It uses synthetic frames, a temporary SQLite database and a local pipe. It does not install or start external provider software. In your host target add `.product(name: "PeopleBridges", package: "ohm-people-engine")` alongside `PeopleSDK`.
+Run `./scripts/check.sh` at the repository root. It uses synthetic frames, a temporary SQLite database and a local pipe. It starts local fixture processes for the 13 external workers and injects synthetic transports for the two native adapters. It never signs in to a provider. In your host target add `.product(name: "PeopleBridges", package: "ohm-people-engine")` alongside `PeopleSDK`.
 
 This example handles one page from an authenticated Telegram, Instagram or LinkedIn worker. Keep the expected account ID from the user-approved connection. Never derive it from the same untrusted page you are about to validate.
 
@@ -44,7 +44,7 @@ For a complete runnable example with overlapping IDs, see [BridgeSmoke.swift](..
 
 ## Install only the workers you use
 
-Commands run from the checkout root. No provider packages, native archives or compiled executables are bundled. First-time installs require access to the pinned upstream packages. Tested on Apple Silicon with Go 1.27.5, Python 3.13 and the macOS command line developer tools using local dependency caches.
+Commands run from the checkout root. No provider packages, native archives or compiled executables are bundled. First-time installs require access to the pinned upstream packages. Tested on Apple Silicon with Go 1.27.5, Python 3.13 and the macOS command line developer tools with a separate installation directory.
 
 **Telegram**
 
@@ -66,7 +66,7 @@ This runs mock tests and a local startup probe. For the host, use the virtual en
 
 Each name is optional. Binaries go in `.build/bridges/`. The builder runs Go tests and offline startup checks. It applies device encryption for KakaoTalk and a Bluesky compatibility fix to temporary copies of dependencies, leaving the module cache unchanged. Use the build script for these two workers.
 
-**Signal** is optional. The default Embedded build contains seven providers. To add Signal, separately obtain the matching macOS arm64 `libsignal_ffi.a` from a trusted source. See the [upstream build project](https://mau.dev/tulir/gomuks-build-docker) and the pinned SHA-256 in [build-workers.sh](../scripts/build-workers.sh). A different digest stops the build. Availability of the exact archive on a fresh machine is unverified.
+**Signal** is optional. The default Embedded build contains seven providers. The full app setup automatically requests the pinned native archive on Apple Silicon. For manual setup, separately obtain the matching macOS arm64 `libsignal_ffi.a` from a trusted source. See the [upstream build project](https://mau.dev/tulir/gomuks-build-docker) and the pinned SHA-256 in [build-workers.sh](../scripts/build-workers.sh). A different digest stops the build. The upstream artifact can change or become unavailable.
 
 ```sh
 SIGNAL_LIB_DIR="/absolute/path/to/library-directory" ./scripts/build-workers.sh Embedded
@@ -97,12 +97,13 @@ func importFrames(_ frames: [Data], account: String, into inbox: PeopleClient) a
 }
 ```
 
-**Swift readers** implement `PeopleConnector` directly. Call `inbox.sync(from:)` with a `MatrixInbox(server:user:accessToken:)` or a `MessagesSnapshot(file:account:beforeRowID:limit:)`. Matrix checks the supplied user and requests a recent window of up to 50 messages per joined room. The iMessage reader never discovers the system store. It expects a standalone, consistent database with the columns in [Messages.swift](../Sources/PeopleBridges/Messages.swift). Rich attributed messages, reactions, attachments and SMS are omitted. Use `page().lastRowID` for older rows.
+**Native Swift adapters** implement `PeopleConnector` directly. Call `inbox.sync(from:)` with a `MatrixInbox(server:user:accessToken:)` or a `MessagesSnapshot(file:account:beforeRowID:limit:)`. Matrix checks the supplied user and requests a recent window of up to 50 messages per joined room. The snapshot initializer never discovers the system store. The app uses the separate selectedMessagesDatabase initializer only after a file selection. Use Command-Shift-G in the picker to select your own `~/Library/Messages/chat.db`. Only the selected Mac account can be read. The app dispatches plain text using Messages, with Apple event parameters instead of interpolated script text. It expects a standalone, consistent database with the columns in [Messages.swift](../Sources/PeopleBridges/Messages.swift). Rich attributed messages, reactions, attachments and SMS are omitted. Use `page().lastRowID` for older rows.
 
 ## Limits and review
 
 - This is a developer preview. Tests cover local protocols, initialization and synthetic data. Real account login, live delivery and provider compatibility are unverified. No production login UI is bundled.
-- The Swift pipe accepts login and read requests. Some underlying workers also implement actions such as sending. Direct invocation can change a real account. The example app never invokes those actions.
+- The generic Swift pipe accepts login and read requests. The example uses a dedicated `BridgeConnection.sendText` method for confirmed sends and checks device acknowledgements against the request ID. Sessions and drafts are isolated per service. The underlying worker protocols can also change a real account.
+- The app uses short-lived, separately keyed stores. Quitting does not revoke linked devices. It does not reconnect automatically on the next launch. Telegram, Instagram and LinkedIn poll periodically. Matrix and iMessage refresh a bounded recent window. Matrix rechecks that the selected joined room is unencrypted before sending a plaintext message using the [Matrix client-server API](https://spec.matrix.org/latest/client-server-api/#put_matrixclientv3roomsroomidsendeventtypetxnid).
 - The engine appends events. A changed message can conflict with an earlier import. Device edits, deletes, clears and expiring chats can require reconciliation. On `reconciliationRequired`, stop the stream, quarantine that workspace and rebuild from a newly authorized snapshot. Previously imported copies do not automatically disappear. Avoid sensitive or disappearing conversations.
 - Each encoded engine request must fit in 4,096 bytes. Larger events fail. A batch may have committed earlier events. Do not advance the provider cursor on failure.
 - The project's reuse license is undecided. External software retains its own terms. Inspect the pinned Go manifests, checksums, upstream license exceptions and provider terms before distributing any build. [KakaoTalk dependency notice](KakaoTalk/LICENSE.mooo) covers the corresponding upstream material. No provider endorsement or redistribution clearance is claimed.

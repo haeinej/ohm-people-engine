@@ -112,3 +112,41 @@ final class BridgeTests: XCTestCase {
         .signal, executable: executable, mode: .device(profile: folder, key: key, pair: true)))
   }
 }
+
+#if DEBUG
+  final class MatrixDispatchTests: XCTestCase {
+    @MainActor func testSendRechecksJoinedPlaintextRoom() async throws {
+      let origin = try XCTUnwrap(URL(string: "https://matrix.example.org"))
+      let txn = UUID()
+      var client = try MatrixInbox(
+        server: origin, user: "@sample:example.org", accessToken: UUID().uuidString)
+      client.testResponse = { request in
+        let url = try XCTUnwrap(request.url)
+        XCTAssertEqual(url.host, origin.host)
+        if url.path.hasSuffix("/whoami") { return Data(#"{"user_id":"@sample:example.org"}"#.utf8) }
+        if url.path.hasSuffix("/sync") {
+          let item =
+            #"{"type":"m.room.message","event_id":"a","sender":"@sample:example.org","origin_server_ts":5,"content":{"body":"local"}}"#
+          return Data(
+            #"{"rooms":{"join":{"!open:example.org":{"state":{"events":[]},"timeline":{"events":[\#(item)]}},"!sealed:example.org":{"state":{"events":[{"type":"m.room.encryption"}]},"timeline":{"events":[\#(item)]}}}}}"#
+              .utf8)
+        }
+        XCTAssertEqual(request.httpMethod, "PUT")
+        XCTAssertEqual(
+          url.path,
+          "/_matrix/client/v3/rooms/!open:example.org/send/m.room.message/" + txn.uuidString)
+        let body =
+          try JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: String]
+        XCTAssertEqual(body, ["msgtype": "m.text", "body": "test"])
+        return Data(#"{"event_id":"confirmed"}"#.utf8)
+      }
+      try await client.sendText("test", to: "!open:example.org", transaction: txn)
+      for room in ["!sealed:example.org", "!other:example.org"] {
+        do {
+          try await client.sendText("test", to: room, transaction: txn)
+          XCTFail("Unexpected send")
+        } catch BridgeError.authorization {}
+      }
+    }
+  }
+#endif

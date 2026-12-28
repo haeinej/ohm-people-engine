@@ -16,7 +16,7 @@ let package = Package(
         .target(name: "PeopleSDK"),
         .target(name: "PeopleBridges", dependencies: ["PeopleSDK"]),
         .executableTarget(name: "PeopleEngine", dependencies: ["PeopleSDK"]),
-        .executableTarget(name: "Inbox", dependencies: ["PeopleSDK"]),
+        .executableTarget(name: "Inbox", dependencies: ["PeopleSDK", "PeopleBridges"]),
         .executableTarget(name: "Demo", dependencies: ["PeopleSDK"]),
         .executableTarget(name: "Smoke", dependencies: ["PeopleSDK", "PeopleBridges"]),
         .testTarget(name: "PeopleSDKTests", dependencies: ["PeopleSDK", "PeopleBridges"]),

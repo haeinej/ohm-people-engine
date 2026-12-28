@@ -16,6 +16,9 @@ public struct MatrixInbox: PeopleConnector {
   private let server: URL
   private let user: String
   private let token: String
+  #if DEBUG
+    var testResponse: (@Sendable (URLRequest) throws -> Data)?
+  #endif
 
   public init(server: URL, user: String, accessToken: String) throws {
     guard let c = URLComponents(url: server, resolvingAgainstBaseURL: false),
@@ -34,9 +37,21 @@ public struct MatrixInbox: PeopleConnector {
   }
 
   private func get(_ path: String, _ params: [URLQueryItem] = []) async throws -> Data {
-    let url = server.appending(path: "_matrix/client/v3/" + path).appending(queryItems: params)
+    try await exchange(
+      server.appending(path: "_matrix/client/v3/" + path).appending(queryItems: params))
+  }
+
+  private func exchange(_ url: URL, body: Data? = nil) async throws -> Data {
     var request = URLRequest(url: url, timeoutInterval: 45)
+    if let body {
+      request.httpMethod = "PUT"
+      request.httpBody = body
+      request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    }
     request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+    #if DEBUG
+      if let testResponse { return try testResponse(request) }
+    #endif
     let config = URLSessionConfiguration.ephemeral
     config.httpShouldSetCookies = false
     config.urlCache = nil
@@ -71,6 +86,24 @@ public struct MatrixInbox: PeopleConnector {
     return try decode(data)
   }
 
+  public func sendText(_ text: String, to room: String, transaction: UUID) async throws {
+    guard room.hasPrefix("!"), !room.contains("/"), !text.isEmpty else {
+      throw BridgeError.malformed
+    }
+    // Check the account and the current joined, non-encrypted room snapshot again just before sending.
+    guard try await receive().contains(where: { $0.conversationID == room }) else {
+      throw BridgeError.authorization
+    }
+    try Task.checkCancellation()
+    let url = server.appending(path: "_matrix/client/v3/rooms").appending(component: room)
+      .appending(path: "send/m.room.message").appending(component: transaction.uuidString)
+    let data = try await exchange(
+      url, body: JSONSerialization.data(withJSONObject: ["msgtype": "m.text", "body": text]))
+    guard let response = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+      let id = response["event_id"] as? String, !id.isEmpty
+    else { throw BridgeError.disconnected }
+  }
+
   func decode(_ data: Data) throws -> [InboxEvent] {
     typealias Object = [String: Any]
     guard let root = try JSONSerialization.jsonObject(with: data) as? Object,
@@ -88,7 +121,7 @@ public struct MatrixInbox: PeopleConnector {
         continue
       }
       if all.contains(where: { $0["type"] as? String == "m.room.redaction" }) {
-        throw BridgeError.reconciliationRequired
+        continue
       }
       var title = room
       for event in all where event["type"] as? String == "m.room.name" {

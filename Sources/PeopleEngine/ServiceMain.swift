@@ -148,14 +148,15 @@ struct ServiceMain {
       return try messages(
         route: route, before: before, limit: limit, search: search, reader: (agent, token))
     case .ingest(
-      let network, let owner, let conversation, let name, let message, let at, let mine, let text, let group):
+      let network, let owner, let conversation, let name, let message, let at, let mine, let text,
+      let group):
       guard let db else { throw PeopleAPI.Failure.denied }
       guard validNetwork(network), !owner.isEmpty, !conversation.isEmpty,
         !message.isEmpty, !name.isEmpty
       else { throw PeopleAPI.Failure.badRequest }
       let account = digest(network, owner)
       let room = digest(conversation)
-      let key = digest(network, account, room)
+      let key = try PeopleAPI.route(network: network, owner: owner, conversation: conversation)
       let item = Item(id: digest(message), at: at, mine: mine, text: text, remoteID: message)
       guard ledger.sources[network].map({ $0.owner == account }) ?? true else {
         throw PeopleAPI.Failure.denied

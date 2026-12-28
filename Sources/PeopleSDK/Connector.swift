@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Map provider IDs into stable strings. Keep OAuth tokens and cookies inside the adapter.
@@ -46,7 +47,8 @@ extension PeopleClient {
           .ingest(
             network: network, owner: owner, conversation: event.conversationID,
             name: event.displayName,
-            message: event.messageID, at: event.timestamp, mine: event.mine, text: event.text, group: event.isGroup
+            message: event.messageID, at: event.timestamp, mine: event.mine, text: event.text,
+            group: event.isGroup
           ))
       else { throw PeopleAPI.Failure.unavailable }
     }
@@ -69,5 +71,15 @@ extension PeopleClient {
         .messages(route: route, before: before, limit: limit, search: search))
     else { throw PeopleAPI.Failure.unavailable }
     return rows
+  }
+}
+
+extension PeopleAPI {
+  /// Opaque engine route. Never guess a delivery target from a name or a merged chat.
+  public static func route(network: String, owner: String, conversation: String) throws -> String {
+    func digest(_ parts: String...) throws -> String {
+      try SHA256.hash(data: JSONEncoder().encode(parts)).map { String(format: "%02x", $0) }.joined()
+    }
+    return try digest(network, digest(network, owner), digest(conversation))
   }
 }

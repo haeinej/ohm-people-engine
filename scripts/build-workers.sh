@@ -45,6 +45,10 @@ for name in "$@"; do (
   fi
   go test "$@" -timeout 120s .
   go build "$@" -o "$out/$name" .
+  if [ "$name" = Embedded ]; then
+    rm -f "$out/signal.enabled"
+    if [ -n "${SIGNAL_LIB_DIR:-}" ]; then touch "$out/signal.enabled"; fi
+  fi
   python3 ../../scripts/probe-workers.py "$name"
   echo "$name worker ready"
 ); done

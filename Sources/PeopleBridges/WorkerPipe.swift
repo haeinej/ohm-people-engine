@@ -11,7 +11,7 @@ public final class WorkerPipe {
   private var pending = Data()
   private let maxFrame = 16 * 1024 * 1024
 
-  public enum Mode {
+  public enum Mode: Sendable {
     case page
     case telegram(script: URL)
     case device(profile: URL, key: Data, pair: Bool)
@@ -108,6 +108,10 @@ public final class WorkerPipe {
         throw BridgeError.unsupported
       }
     }
+    try writeObject(object)
+  }
+
+  fileprivate func writeObject(_ object: [String: Any]) throws {
     guard JSONSerialization.isValidJSONObject(object) else { throw BridgeError.malformed }
     let data = try JSONSerialization.data(withJSONObject: object)
     guard data.count <= 1024 * 1024 else { throw BridgeError.tooLarge }
@@ -119,6 +123,10 @@ public final class WorkerPipe {
 
   /// The raw reply can include a QR challenge or a refreshed session. Never log it.
   public func read(timeout: TimeInterval = 90) throws -> Data {
+    try readFrame(timeout: timeout, polling: false)
+  }
+
+  fileprivate func readFrame(timeout: TimeInterval, polling: Bool) throws -> Data {
     guard timeout.isFinite, (0...600).contains(timeout) else { throw BridgeError.malformed }
     let deadline = ProcessInfo.processInfo.systemUptime + timeout
     let fd = output.fileHandleForReading.fileDescriptor
@@ -138,11 +146,12 @@ public final class WorkerPipe {
         throw BridgeError.tooLarge
       }
       if ProcessInfo.processInfo.systemUptime >= deadline {
+        if polling { throw PollState.waiting }
         close()
         throw BridgeError.disconnected
       }
       var p = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
-      let result = poll(&p, 1, 250)
+      let result = poll(&p, 1, polling ? 12 : 250)
       if result == 0 || (result < 0 && errno == EINTR) { continue }
       guard result > 0 else {
         close()
@@ -164,4 +173,95 @@ public final class WorkerPipe {
     if process.isRunning { process.terminate() }
   }
   deinit { close() }
+}
+
+private enum PollState: Error { case waiting }
+
+/// Serialized access to a worker. A waiting reader yields to the next challenge or send.
+public actor BridgeConnection {
+  private var worker: WorkerPipe?
+  public let provider: BridgeProvider
+  private var reading = false
+  private var verifiedAccount: String?
+
+  public init(_ provider: BridgeProvider, executable: URL, mode: WorkerPipe.Mode) throws {
+    self.provider = provider
+    self.worker = try WorkerPipe(provider, executable: executable, mode: mode)
+  }
+
+  public func write(_ data: Data) throws {
+    guard let worker, let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+    else { throw BridgeError.disconnected }
+    try worker.write(object)
+  }
+
+  /// One intentional text operation. No general action passthrough or retry.
+  public func sendText(
+    target: String, text: String, request: UUID, owner: String, session: Data? = nil
+  ) throws {
+    try Task.checkCancellation()
+    guard let worker, !owner.isEmpty, !target.isEmpty,
+      !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+      !text.utf8.contains(0), text.utf8.count <= 3000,
+      provider != .instagram || text.unicodeScalars.count <= 1000
+    else { throw BridgeError.malformed }
+    if provider.isDevice {
+      guard verifiedAccount == owner else { throw BridgeError.wrongAccount }
+      try worker.writeObject([
+        "kind": "send", "request": request.uuidString, "to": target, "body": text,
+      ])
+      return
+    }
+    guard let session, let auth = try JSONSerialization.jsonObject(with: session) as? [String: Any],
+      auth[provider == .instagram ? "ds_user_id" : "owner"] as? String == owner
+    else { throw BridgeError.wrongAccount }
+    if provider == .telegram {
+      try worker.writeObject([
+        "action": "perform", "operation": ["kind": "send", "target": target, "text": text],
+        "session": auth,
+      ])
+    } else {
+      try worker.writeObject([
+        "session": auth, "send": ["kind": "", "target": target, "text": text],
+      ])
+    }
+  }
+
+  public func next(timeout: TimeInterval = 120) async throws -> Data {
+    guard !reading else { throw BridgeError.unsupported }
+    reading = true
+    defer { reading = false }
+    let deadline = ProcessInfo.processInfo.systemUptime + timeout
+    while let pipe = worker {
+      try Task.checkCancellation()
+      do {
+        let bytes = try pipe.readFrame(timeout: 0.01, polling: true)
+        if provider.isDevice {
+          let event = try JSONSerialization.jsonObject(with: bytes) as? [String: Any]
+          if event?["kind"] as? String == "identity" {
+            guard let id = event?["account"] as? String, !id.isEmpty, verifiedAccount == nil else {
+              close()
+              throw BridgeError.wrongAccount
+            }
+            verifiedAccount = id
+          }
+          if ["unlinked", "failed"].contains(event?["kind"] as? String ?? "") {
+            verifiedAccount = nil
+          }
+        }
+        return bytes
+      } catch PollState.waiting {
+        guard ProcessInfo.processInfo.systemUptime < deadline else {
+          throw BridgeError.disconnected
+        }
+        try await Task.sleep(for: .milliseconds(85))
+      }
+    }
+    throw BridgeError.disconnected
+  }
+
+  public func close() {
+    worker?.close()
+    worker = nil
+  }
 }
