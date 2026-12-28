@@ -1,0 +1,62 @@
+"""Check the Git index, including files whose working copies have changed."""
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+
+ROOT = Path(__file__).resolve().parents[1]
+ALLOWED = re.compile(
+    r"(?:\.gitignore|Package\.swift|README(?:\.ko)?\.md|SECURITY\.md|"
+    r"(?:Sources|Tests)/[A-Za-z0-9_]+/[A-Za-z0-9_]+\.swift|"
+    r"scripts/(?:check\.sh|demo\.sh|inbox\.sh|audit\.py|restart_test\.py))"
+)
+PATTERNS = {
+    "local path": r"/(?:Users|home|private/var/folders)/[^/\s]+/|[A-Z]:\\Users\\",
+    "email address": r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}",
+    "signing material": r"-----BEGIN [A-Z ]*(?:KEY|CERTIFICATE)-----|Developer ID (?:Application|Installer):",
+    "access token": r"(?:gh[pousr]_|github_pat_|xox[baprs]-|sk-(?:proj-)?|AKIA)[\w-]{16,}",
+    "authorization": r"Bearer\s+[\w.=-]{12,}|https?://[^/\s]+:[^/\s]+@",
+    "literal secret": r"""(?:password|api[_-]?(?:hash|key)|secret|token|sessionid|cookie|recoverykey)["']?\s*[:=]\s*["'][^"']{5,}""",
+    "opaque value": r"(?<![\w])[A-Za-z0-9+/_=-]{48,}(?![\w])",
+}
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args], cwd=ROOT)
+
+
+def main():
+    if Path(git("rev-parse", "--show-toplevel").decode().strip()).resolve() != ROOT:
+        sys.exit("Run inside the standalone engine repository.")
+    entries = git("ls-files", "--stage", "-z").split(b"\0")[:-1]
+    if not entries:
+        sys.exit("Empty index.")
+    issues = set()
+    for index, row in enumerate(entries, 1):
+        meta, path = row.split(b"\t", 1)
+        mode, oid, stage = meta.split()
+        name = path.decode("utf8", "replace")
+        if (not ALLOWED.fullmatch(name) or stage != b"0"
+                or mode not in (b"100644", b"100755")):
+            issues.add(f"Unexpected path, conflict or file type at index entry {index}")
+            continue
+        data = git("cat-file", "blob", oid.decode())
+        try:
+            content = data.decode("utf8")
+        except UnicodeError:
+            issues.add(f"{name}: invalid encoding")
+            continue
+        if b"\0" in data or len(data) > 512 * 1024:
+            issues.add(f"{name}: binary or oversized")
+        for label, pattern in PATTERNS.items():
+            for match in re.finditer(pattern, content, re.I):
+                line = content.count("\n", 0, match.start()) + 1
+                issues.add(f"{name}:{line}: possible {label}")
+    if issues:
+        sys.exit("\n".join(sorted(issues)))
+    print(f"Checked {len(entries)} indexed files for unexpected paths and common secrets.")
+
+
+if __name__ == "__main__":
+    main()
