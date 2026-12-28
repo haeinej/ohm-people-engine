@@ -20,6 +20,12 @@ Choose **Team** or **Chat**. Click **Link chats** to read both together. The sel
 - `./scripts/check.sh` runs Swift tests, the inbox model, SDK integration, restart and damaged-history checks. Requires Python 3.9+ and Git.
 - [SwiftUI inbox](Sources/Inbox) · [CLI example](Sources/Demo/Demo.swift) · [SDK](Sources/PeopleSDK) · [Service](Sources/PeopleEngine)
 
+## Optional messenger bridges
+
+[Install and connect the 15 adapters](Bridges/README.md) · [Swift bridge SDK](Sources/PeopleBridges) · [Integration example](Sources/Smoke/BridgeSmoke.swift)
+
+Telegram, Instagram, LinkedIn, WhatsApp and KakaoTalk have dedicated workers. Signal, LINE, Google Messages, Messenger, Slack, Reddit, Bluesky and X use one shared worker. Matrix and iMessage have read-only Swift adapters. External dependencies install separately. The host supplies sign-in UI and credential storage. Real account operation is unverified.
+
 ## Add a source
 
 Start with [DemoConnector](Sources/Demo/Demo.swift). Give your connector a stable namespace and map a batch of messages to [InboxEvent](Sources/PeopleSDK/Connector.swift).
@@ -57,7 +63,7 @@ The host owns a [PeopleClient](Sources/PeopleSDK/PeopleSDK.swift) actor. Each cl
 1. Build the companion with `swift build -c release --product people-engine`. Find it under `swift build -c release --show-bin-path`. Use a trusted executable from the same revision as the SDK.
 2. For a local SwiftPM project next to this checkout, add `.package(path: "../ohm-people-engine")` to package dependencies and `.product(name: "PeopleSDK", package: "ohm-people-engine")` to target dependencies. The library does not bundle the executable.
 3. Follow [Demo.main](Sources/Demo/Demo.swift) to create an empty, user-owned directory (mode 0700, resolved path), generate a random 32-byte key, then open `try PeopleClient(executable: executable, source: .workspace(directory: directory, key: key))`. Call `await inbox.close()` on exit. A persistent workspace requires the same key on every launch. Key storage belongs to the host.
-4. Keep authentication and provider cursors in your own adapter. The examples only simulate incoming messages and local replies. This preview includes no live account bridges, external sending, media transport or always-on daemon.
+4. Keep authentication and provider cursors in your own adapter. The examples only simulate incoming messages and local replies. The optional bridge library is separate from the demo. No always-on daemon is installed.
 
 Read [security and privacy](SECURITY.md) before evaluating with any sensitive data.
 

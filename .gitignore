@@ -43,3 +43,15 @@ __pycache__/
 developer-workspace
 people-v2.ready
 writer.lock
+.venv/
+venv/
+people-device-*
+*.lock
+*.sqlite-*
+*.sqlite3-*
+*.cookie*
+*.har
+*.qr
+*.session
+*.bak
+*.dump

@@ -148,7 +148,7 @@ struct ServiceMain {
       return try messages(
         route: route, before: before, limit: limit, search: search, reader: (agent, token))
     case .ingest(
-      let network, let owner, let conversation, let name, let message, let at, let mine, let text):
+      let network, let owner, let conversation, let name, let message, let at, let mine, let text, let group):
       guard let db else { throw PeopleAPI.Failure.denied }
       guard validNetwork(network), !owner.isEmpty, !conversation.isEmpty,
         !message.isEmpty, !name.isEmpty
@@ -160,6 +160,10 @@ struct ServiceMain {
       guard ledger.sources[network].map({ $0.owner == account }) ?? true else {
         throw PeopleAPI.Failure.denied
       }
+      if group == true, let prior = ledger.routes[key], prior.remote?.room == nil {
+        // Never silently widen the audience of an existing direct thread.
+        throw PeopleAPI.Failure.denied
+      }
       // A replay can refer to any older row. New events use insert-only
       // persistence, so neither path needs the rest of this conversation.
       if let prior = try db.item(room: key, id: item.id) {
@@ -169,6 +173,7 @@ struct ServiceMain {
       appending.insert(key)
       let row = ChatRow(id: room, name: name, messages: [item])
       try next.ingest(network, Batch(owner: account, chats: [row], complete: false), mode: "file")
+      if group == true { next.routes[key]?.remote = RemoteDialog(target: room, room: "group") }
     case .link(let first, let second, let identity, let chat):
       guard identity || chat else { throw PeopleAPI.Failure.badRequest }
       try next.link(first, second, mode: identity ? (chat ? .both : .identity) : .chat)

@@ -5,6 +5,7 @@ let package = Package(
     name: "ohm-people-engine",
     platforms: [.macOS(.v15)],
     products: [
+        .library(name: "PeopleBridges", targets: ["PeopleBridges"]),
         .library(name: "PeopleSDK", targets: ["PeopleSDK"]),
         .executable(name: "people-engine", targets: ["PeopleEngine"]),
         .executable(name: "people-inbox", targets: ["Inbox"]),
@@ -13,10 +14,11 @@ let package = Package(
     ],
     targets: [
         .target(name: "PeopleSDK"),
+        .target(name: "PeopleBridges", dependencies: ["PeopleSDK"]),
         .executableTarget(name: "PeopleEngine", dependencies: ["PeopleSDK"]),
         .executableTarget(name: "Inbox", dependencies: ["PeopleSDK"]),
         .executableTarget(name: "Demo", dependencies: ["PeopleSDK"]),
-        .executableTarget(name: "Smoke", dependencies: ["PeopleSDK"]),
-        .testTarget(name: "PeopleSDKTests", dependencies: ["PeopleSDK"]),
+        .executableTarget(name: "Smoke", dependencies: ["PeopleSDK", "PeopleBridges"]),
+        .testTarget(name: "PeopleSDKTests", dependencies: ["PeopleSDK", "PeopleBridges"]),
     ]
 )

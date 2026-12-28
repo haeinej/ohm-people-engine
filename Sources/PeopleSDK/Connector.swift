@@ -8,10 +8,11 @@ public struct InboxEvent: Sendable {
   public let timestamp: Int64
   public let mine: Bool
   public let text: String
+  public let isGroup: Bool
 
   public init(
     conversationID: String, displayName: String, messageID: String,
-    timestamp: Int64, mine: Bool, text: String
+    timestamp: Int64, mine: Bool, text: String, isGroup: Bool = false
   ) {
     self.conversationID = conversationID
     self.displayName = displayName
@@ -19,6 +20,7 @@ public struct InboxEvent: Sendable {
     self.timestamp = timestamp
     self.mine = mine
     self.text = text
+    self.isGroup = isGroup
   }
 }
 
@@ -44,7 +46,7 @@ extension PeopleClient {
           .ingest(
             network: network, owner: owner, conversation: event.conversationID,
             name: event.displayName,
-            message: event.messageID, at: event.timestamp, mine: event.mine, text: event.text
+            message: event.messageID, at: event.timestamp, mine: event.mine, text: event.text, group: event.isGroup
           ))
       else { throw PeopleAPI.Failure.unavailable }
     }

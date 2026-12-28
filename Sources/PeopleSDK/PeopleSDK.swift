@@ -49,7 +49,7 @@ public enum PeopleAPI {
     /// Append an event to a developer workspace. Never contacts the provider.
     case ingest(
       network: String, owner: String, conversation: String, name: String,
-      message: String, at: Int64, mine: Bool, text: String)
+      message: String, at: Int64, mine: Bool, text: String, group: Bool? = nil)
     case messages(route: String, before: Cursor? = nil, limit: Int = 50, search: String? = nil)
     case link(first: UUID, second: UUID, identity: Bool, chat: Bool)
     case unlink(id: UUID, identity: Bool)

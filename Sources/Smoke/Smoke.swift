@@ -56,6 +56,7 @@ import PeopleSDK
 
   static func main() async throws {
     let executable = URL(fileURLWithPath: CommandLine.arguments[1])
+    try await testBridges(executable)
     let fm = FileManager.default
     let folder = fm.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(
       UUID().uuidString)
